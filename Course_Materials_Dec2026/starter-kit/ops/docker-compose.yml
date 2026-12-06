@@ -1,0 +1,47 @@
+# Template only - not run on the course VM (Docker engine was not running there).
+# Usage from the kit root:  docker compose -f ops/docker-compose.yml up -d --build
+# then once: docker compose -f ops/docker-compose.yml exec ollama ollama pull llama3.2:3b
+#            docker compose -f ops/docker-compose.yml exec ollama ollama pull nomic-embed-text
+#            docker compose -f ops/docker-compose.yml exec ollama ollama pull mistral
+#            docker compose -f ops/docker-compose.yml exec app python -m kit.ingest
+services:
+  ollama:
+    image: ollama/ollama:0.32.4          # pin the version you tested; never ship :latest
+    volumes:
+      - ollama-models:/root/.ollama
+    environment:
+      - OLLAMA_CONTEXT_LENGTH=4096
+      - OLLAMA_KEEP_ALIVE=30m           # avoid cold-start reloads between requests
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    # GPU: uncomment on a host with the NVIDIA Container Toolkit
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+  app:
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile
+    environment:
+      - KIT_OLLAMA_HOST=http://ollama:11434
+    volumes:
+      - kit-data:/app/data              # embedded ChromaDB lives inside the app volume
+      - kit-logs:/app/logs
+      - ../data/docs:/app/data/docs:ro  # your documents, read-only
+    ports:
+      - "127.0.0.1:8080:8080"           # local only; publish via your gateway with TLS + SSO
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  ollama-models:
+  kit-data:
+  kit-logs:

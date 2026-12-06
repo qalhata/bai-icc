@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant Operations</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1b1f24; --muted:#5b6573; --line:#dde2e8; --bad:#9b1c1c; --badbg:#fdecec; --ok:#156f3b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111418; --card:#1a1f26; --text:#e8ebef; --muted:#a3adba; --line:#2c333d; --bad:#ffb4b4; --badbg:#3b1717; --ok:#7fdca4; } }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.2rem; margin: 4px 0 2px; } p.sub { color: var(--muted); margin: 0 0 16px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .k { color:var(--muted); font-size:.82rem; } .v { font-size:1.5rem; font-weight:650; font-variant-numeric: tabular-nums; }
+  .layer { margin: 20px 0 8px; font-weight: 650; }
+  .alerts { background:var(--badbg); color:var(--bad); border-radius:12px; padding:10px 14px; margin-top:12px; }
+  .okmsg { color: var(--ok); margin-top: 12px; }
+  code { font-size: .85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Assistant operations</h1>
+  <p class="sub">Refreshes every 10 seconds from <code>/api/health</code> and <code>/api/metrics</code> (last 1,000 requests).</p>
+  <div id="alerts"></div>
+  <div class="layer">Infrastructure</div><div class="grid" id="infra"></div>
+  <div class="layer">Application</div><div class="grid" id="app"></div>
+  <div class="layer">AI quality</div><div class="grid" id="ai"></div>
+</div>
+<script>
+const card = (k, v) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+const pct = (x) => (x == null ? "n/a" : Math.round(x * 100) + "%");
+async function refresh() {
+  try {
+    const [h, m] = await Promise.all([fetch("/api/health").then(r => r.json()), fetch("/api/metrics").then(r => r.json())]);
+    document.getElementById("infra").innerHTML =
+      card("Model server", h.llm.ok ? "OK" : "DOWN") + card("Vector store chunks", h.vector_store.chunks ?? "DOWN") +
+      card("Circuit breaker", h.circuit_breaker);
+    document.getElementById("app").innerHTML =
+      card("Requests", m.requests || 0) + card("p50 latency", (m.p50_latency_ms || 0) + " ms") +
+      card("p95 latency", (m.p95_latency_ms || 0) + " ms") + card("Error rate", pct(m.error_rate)) +
+      card("Blocked (injection/validation)", pct(m.blocked_rate)) + card("Cache hit rate", pct(m.cache_hit_rate)) +
+      card("Tokens (window)", m.tokens_total || 0);
+    document.getElementById("ai").innerHTML =
+      card("Refusal rate", pct(m.refusal_rate)) + card("Avg top similarity", m.avg_top_similarity ?? "n/a") +
+      card("Feedback (helpful / not helpful)", m.feedback ? `${m.feedback.up} / ${m.feedback.down}` : "0 / 0") +
+      card("Negative feedback", pct(m.negative_feedback_rate));
+    const a = m.alerts || [];
+    document.getElementById("alerts").innerHTML = a.length ? `<div class="alerts"><strong>Active alerts</strong><br>${a.map(x => "• " + x).join("<br>")}</div>` : `<div class="okmsg">No active alerts.</div>`;
+  } catch (e) { document.getElementById("alerts").innerHTML = `<div class="alerts">Service unreachable.</div>`; }
+}
+refresh(); setInterval(refresh, 10000);
+</script>
+</body>
+</html>
